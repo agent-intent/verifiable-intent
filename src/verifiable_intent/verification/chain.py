@@ -425,6 +425,12 @@ def verify_chain(
     if l1_card_id:
         for pair_result in result.pair_results:
             pm = pair_result.payment_mandate
+            if not pm:
+                # Payment mandate withheld from this verifier (merchant view, spec/README.md
+                # "Merchant presentation"): nothing to cross-check, so skip rather than fail.
+                result.checks_skipped.append("l1_card_id_cross_check")
+                pair_result.checks_skipped.append("l1_card_id_cross_check")
+                continue
             pi = pm.get("payment_instrument", {}) if isinstance(pm, dict) else {}
             pi_id = pi.get("id") if isinstance(pi, dict) else None
             if pi_id and pi_id != l1_card_id:
