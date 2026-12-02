@@ -167,3 +167,34 @@ class TestCardIdCrossCheck:
         )
         assert not result.valid
         assert any("payment_instrument" in e for e in result.errors)
+
+
+class TestCardIdMerchantView:
+    def test_card_id_with_payment_mandate_withheld_passes(self):
+        """Merchant view (spec/README.md "Merchant presentation") withholds the payment mandate.
+
+        With card_id set in L1 there is nothing to cross-check, so the check is skipped
+        instead of failing every merchant-side verification.
+        """
+        from verifiable_intent.crypto.disclosure import build_selective_presentation
+        from verifiable_intent.crypto.sd_jwt import decode_sd_jwt
+
+        chain = _build_chain(card_id=PAYMENT_INSTRUMENT["id"])
+        l2 = chain["l2"]
+        merchant_discs = [
+            enc
+            for enc, val in zip(l2.disclosures, l2.disclosure_values)
+            if not (isinstance(val[-1], dict) and val[-1].get("vct") == "mandate.payment.open.1")
+        ]
+        assert len(merchant_discs) == len(l2.disclosures) - 1
+        merchant_view = build_selective_presentation(l2.serialize().split("~")[0], merchant_discs)
+
+        result = verify_chain(
+            chain["l1"],
+            decode_sd_jwt(merchant_view),
+            issuer_public_key=chain["issuer"].public_key,
+            l1_serialized=chain["l1_ser"],
+            l2_serialized=merchant_view,
+        )
+        assert result.valid, result.errors
+        assert all("l1_card_id_cross_check" in p.checks_skipped for p in result.pair_results)
